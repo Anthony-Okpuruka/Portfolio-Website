@@ -1,0 +1,108 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Space Grotesk", system-ui, -apple-system, sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-obsidian: #050505;
+  --color-surface: #0A0B0E;
+  --color-card: #111318;
+  --color-ink: #F5F5F5;
+  --color-muted: #92949B;
+  --color-accent: #8B9CFF;
+}
+
+:root {
+  color-scheme: dark;
+  --bg-primary: #050505;
+  --bg-secondary: #0A0B0E;
+  --bg-card: #111318;
+  --text-primary: #F5F5F5;
+  --text-secondary: #92949B;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --accent-blue: #8B9CFF;
+}
+
+html {
+  background-color: #050505;
+  color: #F5F5F5;
+  font-family: var(--font-sans);
+  overflow-x: clip;
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: #050505;
+  color: #F5F5F5;
+  overflow-x: clip;
+  min-height: 100vh;
+}
+
+/* Custom cursor active class hides default cursor only on desktop fine-pointer devices */
+@media (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  body.custom-cursor-active,
+  body.custom-cursor-active a,
+  body.custom-cursor-active button,
+  body.custom-cursor-active [role="button"] {
+    cursor: none !important;
+  }
+
+  body.custom-cursor-active input,
+  body.custom-cursor-active textarea,
+  body.custom-cursor-active p,
+  body.custom-cursor-active h1,
+  body.custom-cursor-active h2,
+  body.custom-cursor-active h3 {
+    cursor: none;
+  }
+}
+
+/* Subtle dark scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #050505;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+/* Accessible keyboard focus ring */
+:focus-visible {
+  outline: 1.5px solid #8B9CFF;
+  outline-offset: 3px;
+}
+
+/* Typographic refinements */
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tech {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+/* Subtle hairlines */
+.hairline-border {
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
