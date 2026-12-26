@@ -240,13 +240,19 @@ export class ParticleHeadEngine {
   private hitLocal = new THREE.Vector3();
   private headWorldPos = new THREE.Vector3();
 
-  // Pre-allocated ripple pool for click disturbances
-  private ripples: RippleWave[] = [
-    { active: false, origin: new THREE.Vector3(), age: 0, maxAge: 1.05, strength: 0 },
-    { active: false, origin: new THREE.Vector3(), age: 0, maxAge: 1.05, strength: 0 },
-    { active: false, origin: new THREE.Vector3(), age: 0, maxAge: 1.05, strength: 0 },
-  ];
+  // Pre-allocated ripple pool for hover-pass & click wave disturbances (zero GC)
+  private ripples: RippleWave[] = Array.from({ length: 8 }, () => ({
+    active: false,
+    origin: new THREE.Vector3(),
+    age: 0,
+    maxAge: 1.45,
+    strength: 0,
+  }));
   private rippleCursor = 0;
+  private lastHoverRipplePos = new THREE.Vector3(999, 999, 999);
+  private hoverRippleCooldown = 0;
+  private rayLocalOrigin = new THREE.Vector3();
+  private rayLocalDir = new THREE.Vector3();
 
   // Resize observer
   private resizeObserver: ResizeObserver | null = null;
@@ -645,24 +651,27 @@ export class ParticleHeadEngine {
     return false;
   }
 
+  private spawnRipple(origin: THREE.Vector3, strength: number, maxAge: number): void {
+    const ripple = this.ripples[this.rippleCursor];
+    this.rippleCursor = (this.rippleCursor + 1) % this.ripples.length;
+    ripple.active = true;
+    ripple.origin.copy(origin);
+    ripple.age = 0;
+    ripple.maxAge = maxAge;
+    ripple.strength = strength;
+  }
+
   private triggerClickDisturbance(): void {
     const hasPoint = this.computePointerLocalPoint();
     const origin = hasPoint ? this.hitLocal : this.headWorldPos.set(0, 0.05, 0.72);
 
-    const ripple = this.ripples[this.rippleCursor];
-    this.rippleCursor = (this.rippleCursor + 1) % this.ripples.length;
+    this.spawnRipple(origin, 1.55, 1.65);
 
-    ripple.active = true;
-    ripple.origin.copy(origin);
-    ripple.age = 0;
-    ripple.maxAge = 1.1;
-    ripple.strength = 1.0;
-
-    // Immediate localized radial impulse around click point
+    // Immediate dramatic radial burst & veil scatter around click epicenter
     const ox = origin.x;
     const oy = origin.y;
     const oz = origin.z;
-    const burstRadius = 0.85;
+    const burstRadius = 1.18;
     const burstRadiusSq = burstRadius * burstRadius;
 
     for (let i = 0; i < this.count; i++) {
@@ -675,12 +684,18 @@ export class ParticleHeadEngine {
       if (dSq < burstRadiusSq) {
         const d = Math.sqrt(dSq) + 0.0001;
         const falloff = 1 - d / burstRadius;
-        const impulse = falloff * falloff * 2.95;
+        const seed = this.seeds[i];
+        const variance = 0.72 + seed * 0.65;
+        const impulse = falloff * falloff * 5.4 * variance;
 
         const invD = 1 / d;
-        this.velocities[i3] += (dx * invD * 0.72 + this.normals[i3] * 0.45) * impulse;
-        this.velocities[i3 + 1] += (dy * invD * 0.72 + this.normals[i3 + 1] * 0.45) * impulse;
-        this.velocities[i3 + 2] += (dz * invD * 0.72 + this.normals[i3 + 2] * 0.45) * impulse;
+        const swirlAngle = seed * Math.PI * 2;
+        const sx = Math.cos(swirlAngle) * 0.35;
+        const sy = Math.sin(swirlAngle) * 0.35;
+
+        this.velocities[i3] += (dx * invD * 0.78 + this.normals[i3] * 0.52 + sx) * impulse;
+        this.velocities[i3 + 1] += (dy * invD * 0.78 + this.normals[i3 + 1] * 0.52 + sy) * impulse;
+        this.velocities[i3 + 2] += (dz * invD * 0.78 + this.normals[i3 + 2] * 0.52) * impulse;
       }
     }
   }
@@ -774,30 +789,58 @@ export class ParticleHeadEngine {
       return;
     }
 
-    // 3. Live spring-damper physics + localized cursor scattering + click wave ripples
+    // 3. Veil-inspired fluid particle scattering, hover ripples & silky spring return
     const hasPointerHit = !this.reducedMotion && this.computePointerLocalPoint();
+    let pointerSpeed = 0;
+
+    if (this.hoverRippleCooldown > 0) {
+      this.hoverRippleCooldown = Math.max(0, this.hoverRippleCooldown - dt);
+    }
+
     if (hasPointerHit) {
+      // Transform pointer ray into head local space so scattering penetrates volumetric depth smoothly
+      this.rayLocalOrigin.copy(this.raycaster.ray.origin).applyMatrix4(this.invHeadMatrix);
+      this.rayLocalDir
+        .copy(this.raycaster.ray.direction)
+        .transformDirection(this.invHeadMatrix)
+        .normalize();
+
       if (this.hasPrevPointerLocal) {
         this.pointerVelLocal
           .subVectors(this.hitLocal, this.prevPointerLocal)
           .divideScalar(Math.max(dt, 0.008));
-        // Clamp velocity to avoid extreme teleport spikes
-        const velLen = this.pointerVelLocal.length();
-        if (velLen > 7.5) {
-          this.pointerVelLocal.multiplyScalar(7.5 / velLen);
+        pointerSpeed = this.pointerVelLocal.length();
+        if (pointerSpeed > 11.0) {
+          this.pointerVelLocal.multiplyScalar(11.0 / pointerSpeed);
+          pointerSpeed = 11.0;
         }
       } else {
         this.pointerVelLocal.set(0, 0, 0);
       }
+
+      // Emit organic expanding ripples as the cursor sweeps across the particle head
+      const travelSinceRipple = this.hitLocal.distanceTo(this.lastHoverRipplePos);
+      if (
+        this.hoveringHead &&
+        this.hoverRippleCooldown <= 0 &&
+        (pointerSpeed > 0.65 || travelSinceRipple > 0.28)
+      ) {
+        const rippleStrength = Math.min(0.45 + pointerSpeed * 0.14, 1.15);
+        this.spawnRipple(this.hitLocal, rippleStrength, 1.38);
+        this.lastHoverRipplePos.copy(this.hitLocal);
+        this.hoverRippleCooldown = 0.13;
+      }
+
       this.pointerLocal.copy(this.hitLocal);
       this.prevPointerLocal.copy(this.hitLocal);
       this.hasPrevPointerLocal = true;
     } else {
       this.hasPrevPointerLocal = false;
       this.pointerVelLocal.set(0, 0, 0);
+      this.lastHoverRipplePos.set(999, 999, 999);
     }
 
-    // Advance active click ripples
+    // Advance active hover & click ripples
     let anyRippleActive = false;
     for (let r = 0; r < this.ripples.length; r++) {
       const ripple = this.ripples[r];
@@ -810,13 +853,14 @@ export class ParticleHeadEngine {
       }
     }
 
-    // Physics constants tuned for crisp localized scattering & silky spring return
-    const interactRadius = 0.56;
+    // Expressive veil physics: generous scatter & swirl on pass, graceful organic return
+    const speedBoost = Math.min(pointerSpeed * 0.22, 1.35);
+    const interactRadius = 0.72 + speedBoost * 0.12;
     const interactRadiusSq = interactRadius * interactRadius;
-    const repelStrength = 14.5;
-    const wakeStrength = 0.65;
-    const stiffness = 26.0;
-    const dampingFactor = Math.exp(-5.8 * dt);
+    const repelStrength = 34.0 + pointerSpeed * 5.2;
+    const wakeStrength = 1.95;
+    const baseStiffness = 9.2;
+    const baseDamping = 3.55;
 
     const px = this.pointerLocal.x;
     const py = this.pointerLocal.y;
@@ -824,6 +868,13 @@ export class ParticleHeadEngine {
     const pvx = this.pointerVelLocal.x;
     const pvy = this.pointerVelLocal.y;
     const pvz = this.pointerVelLocal.z;
+
+    const rox = this.rayLocalOrigin.x;
+    const roy = this.rayLocalOrigin.y;
+    const roz = this.rayLocalOrigin.z;
+    const rdx = this.rayLocalDir.x;
+    const rdy = this.rayLocalDir.y;
+    const rdz = this.rayLocalDir.z;
 
     let anyModified = false;
 
@@ -841,28 +892,67 @@ export class ParticleHeadEngine {
       let vy = this.velocities[i3 + 1];
       let vz = this.velocities[i3 + 2];
 
-      // Localized cursor repulsion & tangential wake
+      const seed = this.seeds[i];
+
+      // Volumetric cursor pass scattering (cylindrical ray proximity + 3D surface push + swirl wake)
       if (hasPointerHit) {
-        const dx = cx - px;
-        const dy = cy - py;
-        const dz = cz - pz;
-        const dSq = dx * dx + dy * dy + dz * dz;
+        // Vector from ray origin to particle
+        const qx = cx - rox;
+        const qy = cy - roy;
+        const qz = cz - roz;
+        const proj = qx * rdx + qy * rdy + qz * rdz;
 
-        if (dSq < interactRadiusSq) {
-          const d = Math.sqrt(dSq) + 0.0001;
-          const t = 1 - d / interactRadius;
-          const falloff = t * t;
-          const force = falloff * repelStrength * dt;
-          const invD = 1 / d;
+        // Closest point on the cursor ray to this particle
+        const cpx = rox + rdx * proj;
+        const cpy = roy + rdy * proj;
+        const cpz = roz + rdz * proj;
 
-          // Push radially away from cursor + subtle lift along surface normal
-          vx += (dx * invD * 0.78 + this.normals[i3] * 0.34) * force + pvx * falloff * wakeStrength * dt;
-          vy += (dy * invD * 0.78 + this.normals[i3 + 1] * 0.34) * force + pvy * falloff * wakeStrength * dt;
-          vz += (dz * invD * 0.78 + this.normals[i3 + 2] * 0.34) * force + pvz * falloff * wakeStrength * dt;
+        const perpX = cx - cpx;
+        const perpY = cy - cpy;
+        const perpZ = cz - cpz;
+        const rayDistSq = perpX * perpX + perpY * perpY + perpZ * perpZ;
+
+        // Also check depth proximity to the front surface hit so back of skull isn't overly blown through
+        const sx = cx - px;
+        const sy = cy - py;
+        const sz = cz - pz;
+        const surfDistSq = sx * sx + sy * sy + sz * sz;
+
+        if (rayDistSq < interactRadiusSq && surfDistSq < 2.25) {
+          const rayDist = Math.sqrt(rayDistSq) + 0.0001;
+          const surfDist = Math.sqrt(surfDistSq);
+          const radialT = 1 - rayDist / interactRadius;
+          const depthAtten = Math.max(0.28, 1 - surfDist / 1.55);
+          const falloff = radialT * radialT * depthAtten;
+
+          const invRayD = 1 / rayDist;
+          const dirX = perpX * invRayD;
+          const dirY = perpY * invRayD;
+          const dirZ = perpZ * invRayD;
+
+          // Organic veil curl/vortex perpendicular to ray so particles billow gracefully instead of flat radial spikes
+          const curlX = rdy * dirZ - rdz * dirY;
+          const curlY = rdz * dirX - rdx * dirZ;
+          const curlZ = rdx * dirY - rdy * dirX;
+          const curlSign = seed > 0.5 ? 1 : -1;
+          const curlAmp = (0.32 + seed * 0.35) * curlSign;
+
+          const variance = 0.72 + seed * 0.62;
+          const force = falloff * repelStrength * variance * dt;
+
+          vx +=
+            (dirX * 0.85 + this.normals[i3] * 0.48 + curlX * curlAmp) * force +
+            pvx * falloff * wakeStrength * variance * dt;
+          vy +=
+            (dirY * 0.85 + this.normals[i3 + 1] * 0.48 + curlY * curlAmp) * force +
+            pvy * falloff * wakeStrength * variance * dt;
+          vz +=
+            (dirZ * 0.85 + this.normals[i3 + 2] * 0.48 + curlZ * curlAmp) * force +
+            pvz * falloff * wakeStrength * variance * dt;
         }
       }
 
-      // Click disturbance expanding spherical wave
+      // Expanding liquid/veil ripple waves from cursor pass and clicks
       if (anyRippleActive) {
         for (let r = 0; r < this.ripples.length; r++) {
           const ripple = this.ripples[r];
@@ -873,23 +963,27 @@ export class ParticleHeadEngine {
           const rz = cz - ripple.origin.z;
           const dist = Math.sqrt(rx * rx + ry * ry + rz * rz) + 0.0001;
 
-          const waveFront = ripple.age * 2.85;
-          const bandWidth = 0.28;
+          const waveFront = ripple.age * 2.45;
+          const bandWidth = 0.36;
           const bandDist = Math.abs(dist - waveFront);
           if (bandDist < bandWidth) {
-            const waveProfile = 1 - bandDist / bandWidth;
-            const decay = (1 - ripple.age / ripple.maxAge);
-            const wavePush = waveProfile * waveProfile * decay * 11.5 * dt;
+            const wavePhase = (dist - waveFront) / bandWidth; // -1 to +1 crest/trough
+            const envelope = 1 - Math.abs(wavePhase);
+            const decay = Math.pow(1 - ripple.age / ripple.maxAge, 1.35);
+            // Smooth sinusoidal crest-to-trough ripple wave across the particle veil
+            const waveOsc = Math.cos(wavePhase * Math.PI * 0.85);
+            const wavePush =
+              envelope * envelope * waveOsc * decay * ripple.strength * 15.5 * dt;
             const invDist = 1 / dist;
 
-            vx += (rx * invDist * 0.45 + this.normals[i3] * 0.75) * wavePush;
-            vy += (ry * invDist * 0.45 + this.normals[i3 + 1] * 0.75) * wavePush;
-            vz += (rz * invDist * 0.45 + this.normals[i3 + 2] * 0.75) * wavePush;
+            vx += (rx * invDist * 0.42 + this.normals[i3] * 0.88) * wavePush;
+            vy += (ry * invDist * 0.42 + this.normals[i3 + 1] * 0.88) * wavePush;
+            vz += (rz * invDist * 0.42 + this.normals[i3 + 2] * 0.88) * wavePush;
           }
         }
       }
 
-      // Fast skip for completely settled particles (saves CPU on idle particles)
+      // Fast skip for settled particles (zero idle CPU cost)
       const ox = hx - cx;
       const oy = hy - cy;
       const oz = hz - cz;
@@ -897,10 +991,13 @@ export class ParticleHeadEngine {
       const velSq = vx * vx + vy * vy + vz * vz;
 
       if (dispSq > 1e-7 || velSq > 1e-7) {
-        // Second-order restoring spring + exponential damping
-        vx = (vx + ox * stiffness * dt) * dampingFactor;
-        vy = (vy + oy * stiffness * dt) * dampingFactor;
-        vz = (vz + oz * stiffness * dt) * dampingFactor;
+        // Staggered per-particle spring & damping so scattered particles flow back like a living veil
+        const pStiffness = baseStiffness * (0.78 + seed * 0.44);
+        const pDamping = Math.exp(-(baseDamping * (0.86 + seed * 0.28)) * dt);
+
+        vx = (vx + ox * pStiffness * dt) * pDamping;
+        vy = (vy + oy * pStiffness * dt) * pDamping;
+        vz = (vz + oz * pStiffness * dt) * pDamping;
 
         cx += vx * dt;
         cy += vy * dt;
@@ -912,7 +1009,7 @@ export class ParticleHeadEngine {
         this.velocities[i3] = vx;
         this.velocities[i3 + 1] = vy;
         this.velocities[i3 + 2] = vz;
-        this.displacements[i] = Math.min(Math.sqrt(dispSq) * 1.4, 1.0);
+        this.displacements[i] = Math.min(Math.sqrt(dispSq) * 1.15, 1.0);
         anyModified = true;
       } else if (this.displacements[i] !== 0) {
         this.currentPositions[i3] = hx;
