@@ -49,8 +49,8 @@ function ProjectCard({
     rawRotateY.set(0);
   };
 
-  // Alternating visual composition for a balanced 3-project showcase
-  const previewOnRight = index === 1;
+  // Alternating visual composition for a balanced multi-project showcase
+  const previewOnRight = index % 2 === 1;
 
   return (
     <motion.article
@@ -254,7 +254,7 @@ export function ProjectsSection({ onModalStateChange }: ProjectsSectionProps) {
 
           <ScrollReveal y={24} delay={0.1} duration={0.68}>
             <p className="max-w-[44ch] text-[15px] leading-[1.65] text-[#92949B]">
-              Team software, academic object-oriented prototypes, and live university scheduling
+              Team software, client web platforms, academic prototypes, and live university
               concepts—preview deployed builds directly or inspect their repositories.
             </p>
           </ScrollReveal>

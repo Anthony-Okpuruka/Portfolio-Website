@@ -13,7 +13,7 @@ export interface ProjectItem {
   hasLivePreview?: boolean;
   isConcept?: boolean;
   conceptDetails?: string[];
-  visualType: 'hirelink' | 'foodexpress' | 'roomsync';
+  visualType: 'hirelink' | 'foodexpress' | 'roomsync' | 'atelier' | 'cheryl-portfolio';
 }
 
 export interface SkillCategory {
@@ -122,6 +122,39 @@ export const PROJECTS: ProjectItem[] = [
       'Status and booking notifications',
     ],
     visualType: 'roomsync',
+  },
+  {
+    id: 'atelier',
+    index: '04',
+    title: 'ATELIER',
+    subtitle: 'Contemporary African Fashion E-Commerce Platform',
+    category: 'Live Storefront',
+    year: '2026',
+    description:
+      'The official digital storefront for ATELIER, an independent fashion brand catering to both men and women. Designed to bring modern African streetwear and contemporary fashion to a wider audience through curated clothing collections, everyday essentials, and statement pieces inspired by African creativity, culture, and individuality.',
+    technologies: ['E-Commerce', 'Digital Storefront', 'Curated Collections', 'Web Application'],
+    liveUrl: 'https://atelier-lime-gamma.vercel.app/',
+    hasLivePreview: true,
+    visualType: 'atelier',
+  },
+  {
+    id: 'cheryl-portfolio',
+    index: '05',
+    title: 'Cheryl Okpuruka Portfolio',
+    subtitle: 'Client Portfolio — Law Graduate & Legal Research',
+    category: 'Client Project',
+    year: '2026',
+    description:
+      'A bespoke editorial client portfolio designed and built for Cheryl Ifunanya Okpuruka, an LL.B. Law graduate specialising in legal research, documentation, administrative support, and legal technology. Crafted with refined typographic hierarchy, structured profile sections, and responsive web architecture.',
+    technologies: [
+      'Client Portfolio',
+      'Editorial UI',
+      'Responsive Web Design',
+      'SEO & Structured Data',
+    ],
+    liveUrl: 'https://cheryl-s-portfolio.vercel.app/',
+    hasLivePreview: true,
+    visualType: 'cheryl-portfolio',
   },
 ];
 

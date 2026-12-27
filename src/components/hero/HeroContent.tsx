@@ -89,16 +89,6 @@ export function HeroContent({
                   {PROFILE.location}
                 </p>
               </motion.div>
-
-              <motion.p
-                initial={revealInitial}
-                whileInView={revealTarget}
-                viewport={{ once: false, amount: 0.2 }}
-                transition={{ duration: 0.68, delay: 0.18, ease: SCROLL_EASE }}
-                className="hidden font-mono-tech text-[11px] uppercase tracking-[0.16em] text-[#92949B]/80 lg:block"
-              >
-                Move to scatter · Click to ripple · Drag to orbit
-              </motion.p>
             </div>
 
             {/* Lower peripheral row: Headline bottom-left, CTAs + Availability bottom-right */}
@@ -222,9 +212,6 @@ export function HeroContent({
               onReady={onHeadReady}
               onHeadHoverChange={onHeadHoverChange}
             />
-            <p className="pointer-events-none absolute inset-x-0 bottom-1 text-center font-mono-tech text-[10px] uppercase tracking-[0.16em] text-[#92949B]/75">
-              Touch to scatter · Tap to ripple
-            </p>
           </div>
 
           {/* Mobile editorial copy & accessible touch buttons */}
