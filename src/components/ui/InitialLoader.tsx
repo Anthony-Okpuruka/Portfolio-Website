@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
+import { BrandLogo } from './BrandLogo';
 
 interface InitialLoaderProps {
   visible: boolean;
@@ -22,11 +23,9 @@ export function InitialLoader({ visible }: InitialLoaderProps) {
             transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
             className="flex flex-col items-center gap-6"
           >
-            {/* Architectural AO monogram */}
-            <div className="flex items-center gap-3">
-              <span className="font-display text-2xl font-semibold tracking-[-0.04em] text-[#F5F5F5]">
-                AO
-              </span>
+            {/* Architectural AO monogram logo */}
+            <div className="flex items-center justify-center">
+              <BrandLogo size="lg" />
             </div>
 
             {/* Minimal hairline sweep (no fake percentage counter) */}

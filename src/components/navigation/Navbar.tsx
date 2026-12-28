@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowUpRight, Menu, X } from 'lucide-react';
 import { NAV_ITEMS, PROFILE } from '../../lib/portfolioData';
 import { useActiveSection } from '../../hooks/useActiveSection';
+import { BrandLogo } from '../ui/BrandLogo';
 
 const SECTION_IDS = NAV_ITEMS.map((item) => item.id);
 
@@ -41,14 +42,14 @@ export function Navbar() {
         }`}
       >
         <div className="mx-auto flex h-16 max-w-[1360px] items-center justify-between gap-8 px-5 sm:px-8 lg:px-12">
-          {/* Zone 1: Clean single-element wordmark */}
+          {/* Zone 1: Clean single-element logo mark */}
           <a
             href="#top"
             data-cursor="link"
-            className="font-display shrink-0 whitespace-nowrap text-base font-semibold tracking-[-0.03em] text-[#F5F5F5] transition-opacity duration-200 hover:opacity-75"
+            className="inline-flex shrink-0 items-center transition-opacity duration-200 hover:opacity-80"
             aria-label="Anthony Okpuruka — Back to top"
           >
-            AO
+            <BrandLogo size="md" />
           </a>
 
           {/* Zone 2: Clean single-line navigation links */}

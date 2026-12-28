@@ -37,6 +37,7 @@ export interface TimelineEntry {
 export const PROFILE = {
   name: 'Anthony Okpuruka',
   monogram: 'AO',
+  logoPath: '/assets/aistudio/image_ae1d38a1.png',
   role: 'Software Engineer',
   location: 'Lagos, Nigeria',
   university: 'Pan-Atlantic University',

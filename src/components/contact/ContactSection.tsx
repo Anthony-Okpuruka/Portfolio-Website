@@ -6,6 +6,7 @@ import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { MagneticButton } from '../ui/MagneticButton';
 import { InteractiveText } from '../ui/InteractiveText';
 import { SCROLL_EASE, ScrollReveal } from '../ui/ScrollReveal';
+import { BrandLogo } from '../ui/BrandLogo';
 
 const CHANNELS = [
   {
@@ -180,9 +181,20 @@ export function ContactSection() {
         {/* Quiet minimal footer */}
         <ScrollReveal y={14} duration={0.55} amount={0.1}>
           <footer className="mt-20 flex flex-col items-start justify-between gap-4 border-t border-white/[0.08] py-8 sm:flex-row sm:items-center">
-            <p className="font-mono-tech text-[11px] tracking-[0.12em] text-[#92949B]">
-              © 2026 {PROFILE.name} · {PROFILE.location}
-            </p>
+            <div className="flex items-center gap-4">
+              <a
+                href="#top"
+                data-cursor="link"
+                aria-label="Anthony Okpuruka — Back to top"
+                className="inline-flex items-center transition-opacity duration-200 hover:opacity-80"
+              >
+                <BrandLogo size="sm" />
+              </a>
+              <span aria-hidden="true" className="h-3.5 w-[1px] bg-white/[0.12]" />
+              <p className="font-mono-tech text-[11px] tracking-[0.12em] text-[#92949B]">
+                © 2026 {PROFILE.name} · {PROFILE.location}
+              </p>
+            </div>
 
             <a
               href="#top"
