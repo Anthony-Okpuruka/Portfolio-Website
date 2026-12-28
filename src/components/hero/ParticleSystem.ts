@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { generateHeadParticleCloud } from '../../lib/headGeometry';
+import { generateHeadParticleCloud, generateHeadProxyGeometry } from '../../lib/headGeometry';
 
 export interface ParticleSystemOptions {
   container: HTMLElement;
@@ -24,6 +24,7 @@ const VERTEX_SHADER = /* glsl */ `
   attribute float aSeed;
   attribute float aEdgeFade;
   attribute float aDisplacement;
+  attribute float aAccentBoost;
 
   uniform float uTime;
   uniform float uPixelRatio;
@@ -39,48 +40,59 @@ const VERTEX_SHADER = /* glsl */ `
     vec3 pos = position;
 
     // Ultra-subtle organic micro-motion when idle (zero CPU cost)
-    float motionAmp = mix(0.0042, 0.0, uReducedMotion);
-    float phase = aSeed * 6.2831853 + uTime * 0.9;
+    float motionAmp = mix(0.0028, 0.0, uReducedMotion);
+    float phase = aSeed * 6.2831853 + uTime * 0.85;
     pos += aNormal * (sin(phase) * motionAmp);
-    pos.y += cos(phase * 0.7 + aSeed * 12.0) * (motionAmp * 0.6);
+    pos.y += cos(phase * 0.7 + aSeed * 12.0) * (motionAmp * 0.55);
 
     vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
     vec3 viewDir = normalize(-mvPosition.xyz);
     vec3 vNormal = normalize(normalMatrix * aNormal);
 
-    // Three-point sculptural shading for crisp 3D volume readability from all angles
-    vec3 keyDir = normalize(vec3(-0.42, 0.52, 0.78));
-    vec3 fillDir = normalize(vec3(0.65, -0.15, 0.55));
+    // Sculptural 3-point portrait studio lighting for crisp chiseled facial definition
+    vec3 keyDir = normalize(vec3(-0.38, 0.48, 0.82));
+    vec3 fillDir = normalize(vec3(0.68, -0.10, 0.52));
+    vec3 topDir = normalize(vec3(0.0, 0.92, 0.38));
 
     float keyDiff = max(dot(vNormal, keyDir), 0.0);
     float fillDiff = max(dot(vNormal, fillDir), 0.0);
+    float topDiff = max(dot(vNormal, topDir), 0.0);
 
-    // Grazing Fresnel rim along silhouette contours
+    // Subtle specular sheen along nose bridge, cheekbones, eyelids, and brow ridge
+    vec3 halfVec = normalize(keyDir + viewDir);
+    float spec = pow(max(dot(vNormal, halfVec), 0.0), 22.0) * 0.34;
+
+    // Crisp Fresnel rim along silhouette contours
     float ndotv = dot(viewDir, vNormal);
-    float facing = smoothstep(-0.35, 0.35, ndotv);
-    float rim = pow(1.0 - clamp(abs(ndotv), 0.0, 1.0), 2.4);
+    float facing = smoothstep(-0.16, 0.24, ndotv);
+    float rim = pow(1.0 - clamp(abs(ndotv), 0.0, 1.0), 2.5);
 
-    // Sculptural depth & luminance: front particles crisp, rear-facing softly recessed
-    float frontShade = 0.24 + keyDiff * 0.62 + fillDiff * 0.16 + rim * 0.34;
-    float backShade = 0.16 + rim * 0.26;
+    // Front face has sharp sculptural contrast; back-of-head stays softly veiled so
+    // rear dots never muddy the eyes, nose, or lips — yet silhouette rim stays crisp
+    float frontShade = 0.19 + keyDiff * 0.64 + fillDiff * 0.14 + topDiff * 0.10 + spec + rim * 0.38;
+    float backShade = 0.08 + rim * 0.28;
     float lighting = mix(backShade, frontShade, facing);
 
-    // Depth cue across the volume of the head
-    float depthFade = smoothstep(-5.8, -2.5, mvPosition.z);
+    // Subtle depth cue across the 3D volume
+    float depthFade = smoothstep(-5.4, -2.6, mvPosition.z);
 
-    vLum = clamp(lighting * aBrightness * (0.68 + 0.32 * depthFade), 0.12, 1.18);
+    // Scattered particles brighten and shimmer cleanly as they break away from the surface
+    float scatterGlow = clamp(aDisplacement * 1.9, 0.0, 1.0);
 
-    // Subtle cool-blue electric highlight on grazing rim edges and actively scattered particles
-    float scatterGlow = clamp(aDisplacement * 2.1, 0.0, 1.0);
-    vAccentMix = clamp(rim * 0.24 + scatterGlow * 0.62, 0.0, 0.82);
+    vLum = clamp(lighting * aBrightness * (0.72 + 0.28 * depthFade) + scatterGlow * 0.32, 0.10, 1.32);
 
-    // Alpha combines collar edge dissolve, facing depth, and entrance opacity
-    float baseAlpha = mix(0.32, 0.94, facing) * aEdgeFade * uOpacity;
-    vAlpha = clamp(baseAlpha + scatterGlow * 0.14, 0.0, 1.0);
+    // Subtle cool-blue highlight on grazing silhouette edges, accessory details & scattered dots
+    vAccentMix = clamp(rim * 0.20 + aAccentBoost * 0.65 + scatterGlow * 0.58, 0.0, 0.86);
 
-    float sizeBoost = 1.0 + scatterGlow * 0.22;
+    // Keep rear-facing interior dots very faint when settled so facial features read with
+    // studio-portrait clarity, while scattered particles burst into full visibility
+    float settledAlpha = mix(0.065 + rim * 0.30, 0.96, facing);
+    float baseAlpha = max(settledAlpha, scatterGlow * 0.94) * aEdgeFade * uOpacity;
+    vAlpha = clamp(baseAlpha, 0.0, 1.0);
+
+    float sizeBoost = 1.0 + scatterGlow * 0.28;
     float perspectiveSize = aSize * sizeBoost * uPixelRatio * (uPointScale / max(-mvPosition.z, 0.8));
-    gl_PointSize = clamp(perspectiveSize, 1.15 * uPixelRatio, 4.6 * uPixelRatio);
+    gl_PointSize = clamp(perspectiveSize, 1.05 * uPixelRatio, 4.4 * uPixelRatio);
 
     gl_Position = projectionMatrix * mvPosition;
   }
@@ -100,16 +112,16 @@ const FRAGMENT_SHADER = /* glsl */ `
     float dist = length(centered);
     if (dist > 0.5) discard;
 
-    // Crisp micro-dot with tight anti-aliased edge and subtle bright core
-    float disc = smoothstep(0.5, 0.16, dist);
-    float core = smoothstep(0.32, 0.0, dist);
+    // Razor-crisp circular micro-dot with clean anti-aliased edge and bright center core
+    float disc = smoothstep(0.5, 0.22, dist);
+    float core = smoothstep(0.30, 0.0, dist);
 
-    vec3 mono = mix(uSilverColor, uBaseColor, clamp(vLum, 0.0, 1.0));
+    vec3 mono = mix(uSilverColor, uBaseColor, clamp(vLum * 0.95, 0.0, 1.0));
     vec3 color = mix(mono, uAccentColor, vAccentMix);
-    color *= (0.78 + 0.38 * core) * max(vLum, 0.25);
+    color *= (0.76 + 0.36 * core) * max(vLum, 0.20);
 
     float alpha = disc * vAlpha;
-    if (alpha < 0.01) discard;
+    if (alpha < 0.012) discard;
 
     gl_FragColor = vec4(color, alpha);
   }
@@ -164,9 +176,9 @@ function detectSoftwareWebGL(): boolean {
 function selectParticleCount(): number {
   const width = window.innerWidth;
   const cores = navigator.hardwareConcurrency || 4;
-  if (width < 640) return 9500;
-  if (width < 1024 || cores <= 4) return 16500;
-  return 26000;
+  if (width < 640) return 12500;
+  if (width < 1024 || cores <= 4) return 22000;
+  return 34000;
 }
 
 export class ParticleHeadEngine {
@@ -240,12 +252,12 @@ export class ParticleHeadEngine {
   private hitLocal = new THREE.Vector3();
   private headWorldPos = new THREE.Vector3();
 
-  // Pre-allocated ripple pool for hover-pass & click wave disturbances (zero GC)
-  private ripples: RippleWave[] = Array.from({ length: 8 }, () => ({
+  // Pre-allocated ripple pool for hover-contact & click wave disturbances (zero GC)
+  private ripples: RippleWave[] = Array.from({ length: 10 }, () => ({
     active: false,
     origin: new THREE.Vector3(),
     age: 0,
-    maxAge: 1.45,
+    maxAge: 1.5,
     strength: 0,
   }));
   private rippleCursor = 0;
@@ -254,7 +266,6 @@ export class ParticleHeadEngine {
   private rayLocalOrigin = new THREE.Vector3();
   private rayLocalDir = new THREE.Vector3();
 
-  // Resize observer
   private resizeObserver: ResizeObserver | null = null;
 
   constructor(options: ParticleSystemOptions) {
@@ -345,13 +356,13 @@ export class ParticleHeadEngine {
 
     const width = Math.max(this.container.clientWidth, 1);
     const height = Math.max(this.container.clientHeight, 1);
-    this.camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 30);
+    this.camera = new THREE.PerspectiveCamera(35, width / height, 0.1, 30);
     this.updateCameraFraming(width, height);
 
     this.headGroup = new THREE.Group();
     this.scene.add(this.headGroup);
 
-    // Generate procedural sculpted 3D human head point cloud
+    // Generate high-definition sculpted 3D handsome male head point cloud
     const particleCount = selectParticleCount();
     const cloud = generateHeadParticleCloud(particleCount);
     this.count = cloud.count;
@@ -377,6 +388,7 @@ export class ParticleHeadEngine {
     this.headGeometry.setAttribute('aSeed', new THREE.BufferAttribute(cloud.seeds, 1));
     this.headGeometry.setAttribute('aEdgeFade', new THREE.BufferAttribute(cloud.edgeFade, 1));
     this.headGeometry.setAttribute('aDisplacement', this.displacementAttr);
+    this.headGeometry.setAttribute('aAccentBoost', new THREE.BufferAttribute(cloud.accentBoost, 1));
 
     const isMobile = width < 768;
     this.headMaterial = new THREE.ShaderMaterial({
@@ -388,11 +400,11 @@ export class ParticleHeadEngine {
       uniforms: {
         uTime: { value: 0 },
         uPixelRatio: { value: dpr },
-        uPointScale: { value: isMobile ? 8.2 : 9.4 },
+        uPointScale: { value: isMobile ? 7.6 : 8.4 },
         uOpacity: { value: 0.0 },
         uReducedMotion: { value: this.reducedMotion ? 1.0 : 0.0 },
-        uBaseColor: { value: new THREE.Color('#F7F8FA') },
-        uSilverColor: { value: new THREE.Color('#9EA3B0') },
+        uBaseColor: { value: new THREE.Color('#FAFBFD') },
+        uSilverColor: { value: new THREE.Color('#979DAA') },
         uAccentColor: { value: new THREE.Color('#8B9CFF') },
       },
     });
@@ -401,15 +413,15 @@ export class ParticleHeadEngine {
     this.headPoints.frustumCulled = false;
     this.headGroup.add(this.headPoints);
 
-    // Invisible simplified ellipsoid proxy for fast, exact 3D surface raycasting
-    const proxyGeo = new THREE.SphereGeometry(1.16, 20, 16);
-    proxyGeo.scale(0.76, 1.06, 0.88);
-    const proxyMat = new THREE.MeshBasicMaterial({ visible: false });
+    // Exact sculpted proxy mesh so cursor contact detection matches every contour of the head
+    const proxyGeo = generateHeadProxyGeometry();
+    const proxyMat = new THREE.MeshBasicMaterial({
+      visible: false,
+      side: THREE.DoubleSide,
+    });
     this.proxyMesh = new THREE.Mesh(proxyGeo, proxyMat);
-    this.proxyMesh.position.set(0, 0.06, -0.02);
     this.headGroup.add(this.proxyMesh);
 
-    // Subtle deep atmospheric particles (very sparse, restrained)
     this.initAmbientField(dpr);
 
     if (!this.isSoftwareGl) {
@@ -467,13 +479,12 @@ export class ParticleHeadEngine {
     const aspect = width / Math.max(height, 1);
     this.camera.aspect = aspect;
 
-    // Frame the particle head as a commanding central architectural sculpture
     if (width < 640) {
-      this.camera.position.set(0, 0.04, 4.9);
+      this.camera.position.set(0, 0.04, 4.95);
     } else if (width < 1024) {
       this.camera.position.set(0, 0.03, 4.55);
     } else {
-      this.camera.position.set(0, 0.02, 4.15);
+      this.camera.position.set(0, 0.03, 4.18);
     }
 
     this.camera.lookAt(0, -0.02, 0);
@@ -486,7 +497,6 @@ export class ParticleHeadEngine {
     canvas.addEventListener('webglcontextlost', this.handleContextLost, false);
     canvas.addEventListener('webglcontextrestored', this.handleContextRestored, false);
 
-    // Track pointer across window for fluid approach scattering even near hero text
     window.addEventListener('pointermove', this.handlePointerMove, { passive: true });
     window.addEventListener('pointerup', this.handlePointerUp, { passive: true });
     window.addEventListener('pointercancel', this.handlePointerUp, { passive: true });
@@ -521,7 +531,7 @@ export class ParticleHeadEngine {
 
     if (this.headMaterial) {
       this.headMaterial.uniforms.uPixelRatio.value = dpr;
-      this.headMaterial.uniforms.uPointScale.value = width < 768 ? 8.2 : 9.4;
+      this.headMaterial.uniforms.uPointScale.value = width < 768 ? 7.6 : 8.4;
     }
     if (this.ambientMaterial) {
       this.ambientMaterial.uniforms.uPixelRatio.value = dpr;
@@ -543,8 +553,8 @@ export class ParticleHeadEngine {
     const ny = -((clientY - rect.top) / Math.max(rect.height, 1)) * 2 + 1;
 
     this.pointerNdc.set(nx, ny);
-    this.targetParallaxX = nx * 0.14;
-    this.targetParallaxY = ny * 0.08;
+    this.targetParallaxX = nx * 0.12;
+    this.targetParallaxY = ny * 0.065;
     return true;
   }
 
@@ -588,7 +598,6 @@ export class ParticleHeadEngine {
     if (!this.isDragging) return;
     this.isDragging = false;
 
-    // Short click/tap without dragging triggers radial wave click disturbance
     if (this.dragMovedDist < 10 && !this.reducedMotion) {
       this.updatePointerFromClient(e.clientX, e.clientY);
       this.triggerClickDisturbance();
@@ -633,7 +642,7 @@ export class ParticleHeadEngine {
       return true;
     }
 
-    // Soft halo outside proxy so approaching particles react smoothly
+    // Tight halo outside exact silhouette so approaching edges begin to ripple smoothly
     this.camera.getWorldDirection(this.planeNormal).negate();
     this.headGroup.getWorldPosition(this.headWorldPos);
     this.fallbackPlane.setFromNormalAndCoplanarPoint(this.planeNormal, this.headWorldPos);
@@ -641,8 +650,8 @@ export class ParticleHeadEngine {
     if (this.raycaster.ray.intersectPlane(this.fallbackPlane, this.hitWorld)) {
       this.hitLocal.copy(this.hitWorld).applyMatrix4(this.invHeadMatrix);
       const distFromOrigin = this.hitLocal.length();
-      this.setHoveringHead(distFromOrigin < 1.32);
-      if (distFromOrigin < 1.72) {
+      this.setHoveringHead(distFromOrigin < 1.38);
+      if (distFromOrigin < 1.65) {
         return true;
       }
     }
@@ -665,13 +674,12 @@ export class ParticleHeadEngine {
     const hasPoint = this.computePointerLocalPoint();
     const origin = hasPoint ? this.hitLocal : this.headWorldPos.set(0, 0.05, 0.72);
 
-    this.spawnRipple(origin, 1.55, 1.65);
+    this.spawnRipple(origin, 0.72, 1.35);
 
-    // Immediate dramatic radial burst & veil scatter around click epicenter
     const ox = origin.x;
     const oy = origin.y;
     const oz = origin.z;
-    const burstRadius = 1.18;
+    const burstRadius = 0.64;
     const burstRadiusSq = burstRadius * burstRadius;
 
     for (let i = 0; i < this.count; i++) {
@@ -685,58 +693,56 @@ export class ParticleHeadEngine {
         const d = Math.sqrt(dSq) + 0.0001;
         const falloff = 1 - d / burstRadius;
         const seed = this.seeds[i];
-        const variance = 0.72 + seed * 0.65;
-        const impulse = falloff * falloff * 5.4 * variance;
+        const variance = 0.78 + seed * 0.48;
+        const impulse = falloff * falloff * 2.35 * variance;
 
         const invD = 1 / d;
         const swirlAngle = seed * Math.PI * 2;
-        const sx = Math.cos(swirlAngle) * 0.35;
-        const sy = Math.sin(swirlAngle) * 0.35;
+        const sx = Math.cos(swirlAngle) * 0.22;
+        const sy = Math.sin(swirlAngle) * 0.22;
 
-        this.velocities[i3] += (dx * invD * 0.78 + this.normals[i3] * 0.52 + sx) * impulse;
-        this.velocities[i3 + 1] += (dy * invD * 0.78 + this.normals[i3 + 1] * 0.52 + sy) * impulse;
-        this.velocities[i3 + 2] += (dz * invD * 0.78 + this.normals[i3 + 2] * 0.52) * impulse;
+        this.velocities[i3] += (dx * invD * 0.72 + this.normals[i3] * 0.45 + sx) * impulse;
+        this.velocities[i3 + 1] += (dy * invD * 0.72 + this.normals[i3 + 1] * 0.45 + sy) * impulse;
+        this.velocities[i3 + 2] += (dz * invD * 0.72 + this.normals[i3 + 2] * 0.45) * impulse;
       }
     }
   }
 
   private stepSimulation(dt: number): void {
-    // 1. Update head group rotation & subtle idle breathing
+    // 1. Poised sculptural head rotation & subtle idle breathing
     if (!this.reducedMotion) {
       if (!this.isDragging) {
-        // Gentle inertia settle after drag
         const dragDecay = Math.exp(-5.0 * dt);
         this.dragRotY += this.dragVelY;
         this.dragRotX = THREE.MathUtils.clamp(this.dragRotX + this.dragVelX, -0.46, 0.46);
         this.dragVelY *= dragDecay;
         this.dragVelX *= dragDecay;
-        this.dragRotX = THREE.MathUtils.damp(this.dragRotX, 0, 1.1, dt);
+        this.dragRotX = THREE.MathUtils.damp(this.dragRotX, 0, 1.15, dt);
 
-        // Slow continuous dignified rotation so all 3D angles (front, 3/4, profile) breathe naturally
-        this.idleYaw += dt * 0.14;
+        // Confident slow sway showcasing front & classic 3/4 portrait angles
+        this.idleYaw += dt * 0.13;
       }
 
       this.currentParallaxX = THREE.MathUtils.damp(
         this.currentParallaxX,
         this.targetParallaxX,
-        3.2,
+        3.0,
         dt,
       );
       this.currentParallaxY = THREE.MathUtils.damp(
         this.currentParallaxY,
         this.targetParallaxY,
-        3.2,
+        3.0,
         dt,
       );
 
-      // Combine slow orbital sway with user drag rotation & subtle pointer parallax
-      const idleSweep = Math.sin(this.idleYaw) * 0.56;
+      const idleSweep = Math.sin(this.idleYaw) * 0.36;
       this.headGroup.rotation.y = idleSweep + this.dragRotY + this.currentParallaxX;
       this.headGroup.rotation.x =
-        Math.sin(this.elapsedTime * 0.42) * 0.035 + this.dragRotX - this.currentParallaxY * 0.7;
-      this.headGroup.position.y = Math.sin(this.elapsedTime * 0.62) * 0.042;
+        Math.sin(this.elapsedTime * 0.42) * 0.028 + this.dragRotX - this.currentParallaxY * 0.65;
+      this.headGroup.position.y = Math.sin(this.elapsedTime * 0.6) * 0.036;
     } else {
-      this.headGroup.rotation.set(0, 0.24, 0);
+      this.headGroup.rotation.set(0, 0.18, 0);
       this.headGroup.position.y = 0;
     }
 
@@ -755,7 +761,6 @@ export class ParticleHeadEngine {
         const i3 = i * 3;
         const delay = this.seeds[i] * 0.48;
         const localT = Math.min(Math.max((this.formationElapsed - delay) / 1.55, 0), 1);
-        // Smooth spring-like quintic ease out
         const ease = 1 - Math.pow(1 - localT, 4);
 
         const sx = this.scatterPositions[i3];
@@ -789,7 +794,7 @@ export class ParticleHeadEngine {
       return;
     }
 
-    // 3. Veil-inspired fluid particle scattering, hover ripples & silky spring return
+    // 3. Direct-contact particle scattering, fluid veil wake & graceful spring return
     const hasPointerHit = !this.reducedMotion && this.computePointerLocalPoint();
     let pointerSpeed = 0;
 
@@ -798,7 +803,6 @@ export class ParticleHeadEngine {
     }
 
     if (hasPointerHit) {
-      // Transform pointer ray into head local space so scattering penetrates volumetric depth smoothly
       this.rayLocalOrigin.copy(this.raycaster.ray.origin).applyMatrix4(this.invHeadMatrix);
       this.rayLocalDir
         .copy(this.raycaster.ray.direction)
@@ -810,25 +814,25 @@ export class ParticleHeadEngine {
           .subVectors(this.hitLocal, this.prevPointerLocal)
           .divideScalar(Math.max(dt, 0.008));
         pointerSpeed = this.pointerVelLocal.length();
-        if (pointerSpeed > 11.0) {
-          this.pointerVelLocal.multiplyScalar(11.0 / pointerSpeed);
-          pointerSpeed = 11.0;
+        if (pointerSpeed > 12.0) {
+          this.pointerVelLocal.multiplyScalar(12.0 / pointerSpeed);
+          pointerSpeed = 12.0;
         }
       } else {
         this.pointerVelLocal.set(0, 0, 0);
       }
 
-      // Emit organic expanding ripples as the cursor sweeps across the particle head
+      // Emit subtle minimal ripples as the cursor sweeps across the head
       const travelSinceRipple = this.hitLocal.distanceTo(this.lastHoverRipplePos);
       if (
         this.hoveringHead &&
         this.hoverRippleCooldown <= 0 &&
-        (pointerSpeed > 0.65 || travelSinceRipple > 0.28)
+        (pointerSpeed > 0.75 || travelSinceRipple > 0.34)
       ) {
-        const rippleStrength = Math.min(0.45 + pointerSpeed * 0.14, 1.15);
-        this.spawnRipple(this.hitLocal, rippleStrength, 1.38);
+        const rippleStrength = Math.min(0.24 + pointerSpeed * 0.06, 0.48);
+        this.spawnRipple(this.hitLocal, rippleStrength, 1.15);
         this.lastHoverRipplePos.copy(this.hitLocal);
-        this.hoverRippleCooldown = 0.13;
+        this.hoverRippleCooldown = 0.18;
       }
 
       this.pointerLocal.copy(this.hitLocal);
@@ -840,7 +844,7 @@ export class ParticleHeadEngine {
       this.lastHoverRipplePos.set(999, 999, 999);
     }
 
-    // Advance active hover & click ripples
+    // Advance active ripple waves
     let anyRippleActive = false;
     for (let r = 0; r < this.ripples.length; r++) {
       const ripple = this.ripples[r];
@@ -853,14 +857,15 @@ export class ParticleHeadEngine {
       }
     }
 
-    // Expressive veil physics: generous scatter & swirl on pass, graceful organic return
-    const speedBoost = Math.min(pointerSpeed * 0.22, 1.35);
-    const interactRadius = 0.72 + speedBoost * 0.12;
+    // Minimal, poised contact scatter: localized soft parting & gentle whisper of dispersion
+    // that preserves the crisp silhouette and reforms cleanly right behind the cursor
+    const speedBoost = Math.min(pointerSpeed * 0.1, 0.55);
+    const interactRadius = 0.34 + speedBoost * 0.08;
     const interactRadiusSq = interactRadius * interactRadius;
-    const repelStrength = 34.0 + pointerSpeed * 5.2;
-    const wakeStrength = 1.95;
-    const baseStiffness = 9.2;
-    const baseDamping = 3.55;
+    const repelStrength = 19.0 + pointerSpeed * 3.2;
+    const wakeStrength = 0.85;
+    const baseStiffness = 11.2;
+    const baseDamping = 4.6;
 
     const px = this.pointerLocal.x;
     const py = this.pointerLocal.y;
@@ -894,15 +899,13 @@ export class ParticleHeadEngine {
 
       const seed = this.seeds[i];
 
-      // Volumetric cursor pass scattering (cylindrical ray proximity + 3D surface push + swirl wake)
+      // Subtle localized scatter right where the cursor contacts the model
       if (hasPointerHit) {
-        // Vector from ray origin to particle
         const qx = cx - rox;
         const qy = cy - roy;
         const qz = cz - roz;
         const proj = qx * rdx + qy * rdy + qz * rdz;
 
-        // Closest point on the cursor ray to this particle
         const cpx = rox + rdx * proj;
         const cpy = roy + rdy * proj;
         const cpz = roz + rdz * proj;
@@ -912,17 +915,16 @@ export class ParticleHeadEngine {
         const perpZ = cz - cpz;
         const rayDistSq = perpX * perpX + perpY * perpY + perpZ * perpZ;
 
-        // Also check depth proximity to the front surface hit so back of skull isn't overly blown through
         const sx = cx - px;
         const sy = cy - py;
         const sz = cz - pz;
         const surfDistSq = sx * sx + sy * sy + sz * sz;
 
-        if (rayDistSq < interactRadiusSq && surfDistSq < 2.25) {
+        if (rayDistSq < interactRadiusSq && surfDistSq < 1.1) {
           const rayDist = Math.sqrt(rayDistSq) + 0.0001;
           const surfDist = Math.sqrt(surfDistSq);
           const radialT = 1 - rayDist / interactRadius;
-          const depthAtten = Math.max(0.28, 1 - surfDist / 1.55);
+          const depthAtten = Math.max(0.18, 1 - surfDist / 1.05);
           const falloff = radialT * radialT * depthAtten;
 
           const invRayD = 1 / rayDist;
@@ -930,29 +932,33 @@ export class ParticleHeadEngine {
           const dirY = perpY * invRayD;
           const dirZ = perpZ * invRayD;
 
-          // Organic veil curl/vortex perpendicular to ray so particles billow gracefully instead of flat radial spikes
+          // Subtle curl swirl so parted dots drift gracefully
           const curlX = rdy * dirZ - rdz * dirY;
           const curlY = rdz * dirX - rdx * dirZ;
           const curlZ = rdx * dirY - rdy * dirX;
           const curlSign = seed > 0.5 ? 1 : -1;
-          const curlAmp = (0.32 + seed * 0.35) * curlSign;
+          const curlAmp = (0.18 + seed * 0.2) * curlSign;
 
-          const variance = 0.72 + seed * 0.62;
+          const angleA = seed * 6.2831853;
+          const jx = Math.cos(angleA) * 0.14;
+          const jy = Math.sin(angleA) * 0.14;
+
+          const variance = 0.78 + seed * 0.44;
           const force = falloff * repelStrength * variance * dt;
 
           vx +=
-            (dirX * 0.85 + this.normals[i3] * 0.48 + curlX * curlAmp) * force +
+            (dirX * 0.78 + this.normals[i3] * 0.42 + curlX * curlAmp + jx) * force +
             pvx * falloff * wakeStrength * variance * dt;
           vy +=
-            (dirY * 0.85 + this.normals[i3 + 1] * 0.48 + curlY * curlAmp) * force +
+            (dirY * 0.78 + this.normals[i3 + 1] * 0.42 + curlY * curlAmp + jy) * force +
             pvy * falloff * wakeStrength * variance * dt;
           vz +=
-            (dirZ * 0.85 + this.normals[i3 + 2] * 0.48 + curlZ * curlAmp) * force +
+            (dirZ * 0.78 + this.normals[i3 + 2] * 0.42 + curlZ * curlAmp) * force +
             pvz * falloff * wakeStrength * variance * dt;
         }
       }
 
-      // Expanding liquid/veil ripple waves from cursor pass and clicks
+      // Gentle restrained ripple waves
       if (anyRippleActive) {
         for (let r = 0; r < this.ripples.length; r++) {
           const ripple = this.ripples[r];
@@ -963,27 +969,26 @@ export class ParticleHeadEngine {
           const rz = cz - ripple.origin.z;
           const dist = Math.sqrt(rx * rx + ry * ry + rz * rz) + 0.0001;
 
-          const waveFront = ripple.age * 2.45;
-          const bandWidth = 0.36;
+          const waveFront = ripple.age * 2.15;
+          const bandWidth = 0.26;
           const bandDist = Math.abs(dist - waveFront);
           if (bandDist < bandWidth) {
-            const wavePhase = (dist - waveFront) / bandWidth; // -1 to +1 crest/trough
+            const wavePhase = (dist - waveFront) / bandWidth;
             const envelope = 1 - Math.abs(wavePhase);
-            const decay = Math.pow(1 - ripple.age / ripple.maxAge, 1.35);
-            // Smooth sinusoidal crest-to-trough ripple wave across the particle veil
+            const decay = Math.pow(1 - ripple.age / ripple.maxAge, 1.45);
             const waveOsc = Math.cos(wavePhase * Math.PI * 0.85);
             const wavePush =
-              envelope * envelope * waveOsc * decay * ripple.strength * 15.5 * dt;
+              envelope * envelope * waveOsc * decay * ripple.strength * 6.2 * dt;
             const invDist = 1 / dist;
 
-            vx += (rx * invDist * 0.42 + this.normals[i3] * 0.88) * wavePush;
-            vy += (ry * invDist * 0.42 + this.normals[i3 + 1] * 0.88) * wavePush;
-            vz += (rz * invDist * 0.42 + this.normals[i3 + 2] * 0.88) * wavePush;
+            vx += (rx * invDist * 0.35 + this.normals[i3] * 0.85) * wavePush;
+            vy += (ry * invDist * 0.35 + this.normals[i3 + 1] * 0.85) * wavePush;
+            vz += (rz * invDist * 0.35 + this.normals[i3 + 2] * 0.85) * wavePush;
           }
         }
       }
 
-      // Fast skip for settled particles (zero idle CPU cost)
+      // Fast skip for settled particles
       const ox = hx - cx;
       const oy = hy - cy;
       const oz = hz - cz;
@@ -991,9 +996,8 @@ export class ParticleHeadEngine {
       const velSq = vx * vx + vy * vy + vz * vz;
 
       if (dispSq > 1e-7 || velSq > 1e-7) {
-        // Staggered per-particle spring & damping so scattered particles flow back like a living veil
-        const pStiffness = baseStiffness * (0.78 + seed * 0.44);
-        const pDamping = Math.exp(-(baseDamping * (0.86 + seed * 0.28)) * dt);
+        const pStiffness = baseStiffness * (0.72 + seed * 0.56);
+        const pDamping = Math.exp(-(baseDamping * (0.84 + seed * 0.32)) * dt);
 
         vx = (vx + ox * pStiffness * dt) * pDamping;
         vy = (vy + oy * pStiffness * dt) * pDamping;
